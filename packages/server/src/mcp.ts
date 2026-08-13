@@ -102,6 +102,7 @@ export class WebMcpBridgeMcpServer {
   readonly registry: ToolRegistry;
   readonly #config: BridgeConfig;
   #refreshing = false;
+  #refreshQueued = false;
 
   constructor(config: BridgeConfig) {
     this.#config = config;
@@ -226,21 +227,31 @@ export class WebMcpBridgeMcpServer {
   }
 
   async #refreshRegistry(reason: string) {
-    if (this.#refreshing) return;
+    if (this.#refreshing) {
+      this.#refreshQueued = true;
+      return;
+    }
     this.#refreshing = true;
     try {
-      if (!this.connection.isConnected) {
-        this.registry.clear(reason);
-        await this.#notifyToolsChanged();
-        return;
-      }
-      const listed = await this.connection.listTools({ activeOnly: true });
-      const origin = listed.tools[0]?.origin ?? null;
-      this.registry.replace(listed.tools, listed.tabId, origin);
-      await this.#notifyToolsChanged();
-    } catch {
-      this.registry.clear(reason);
-      await this.#notifyToolsChanged();
+      do {
+        this.#refreshQueued = false;
+        try {
+          if (!this.connection.isConnected) {
+            this.registry.clear(reason);
+            await this.#notifyToolsChanged();
+          } else {
+            const listed = await this.connection.listTools({ activeOnly: true });
+            if (this.#refreshQueued) continue;
+            const origin = listed.tools[0]?.origin ?? null;
+            this.registry.replace(listed.tools, listed.tabId, origin);
+            await this.#notifyToolsChanged();
+          }
+        } catch {
+          if (this.#refreshQueued) continue;
+          this.registry.clear(reason);
+          await this.#notifyToolsChanged();
+        }
+      } while (this.#refreshQueued);
     } finally {
       this.#refreshing = false;
     }

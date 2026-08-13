@@ -1,5 +1,4 @@
 import {
-  fromMcpToolName,
   makeToolId,
   toMcpToolName,
   type WebMcpToolDescriptor,
@@ -57,9 +56,7 @@ export class ToolRegistry {
   }
 
   findByMcpName(mcpName: string): WebMcpToolDescriptor | undefined {
-    const webName = fromMcpToolName(mcpName);
-    if (!webName) return undefined;
-    return this.#snapshot.tools.find((t) => t.name === webName);
+    return this.#snapshot.tools.find((t) => toMcpToolName(t.name) === mcpName);
   }
 
   findByWebmcpName(name: string): WebMcpToolDescriptor | undefined {

@@ -145,17 +145,22 @@ export class BrowserConnectionManager {
       "token",
     );
 
-    // Replace any prior connection
-    if (this.#socket && this.#socket !== socket) {
+    // Replace any prior connection. Reject in-flight RPCs before the old
+    // close handler sees a different #socket and skips cleanup.
+    const previous =
+      this.#socket && this.#socket !== socket ? this.#socket : null;
+    if (previous) {
+      this.#rejectAllPending("Extension connection replaced");
+    }
+    this.#socket = socket;
+    this.#authenticated = false;
+    if (previous) {
       try {
-        this.#socket.close(4000, "replaced");
+        previous.close(4000, "replaced");
       } catch {
         // ignore
       }
     }
-
-    this.#socket = socket;
-    this.#authenticated = false;
 
     socket.on("message", (data) => {
       void this.#onMessage(socket, data.toString(), tokenFromQuery);
@@ -201,6 +206,7 @@ export class BrowserConnectionManager {
     const msg = result.data;
 
     if (msg.type === "response" || msg.type === "error") {
+      if (socket !== this.#socket || !this.#authenticated) return;
       const pending = this.#pending.get(msg.id);
       if (!pending) return;
       clearTimeout(pending.timer);
@@ -219,6 +225,7 @@ export class BrowserConnectionManager {
     }
 
     if (msg.type === "event") {
+      if (socket !== this.#socket || !this.#authenticated) return;
       this.#onEvent(msg as BridgeEvent);
       return;
     }
@@ -252,6 +259,10 @@ export class BrowserConnectionManager {
       };
       socket.send(JSON.stringify(err));
       socket.close(4001, "unauthorized");
+      return;
+    }
+
+    if (this.#socket !== socket) {
       return;
     }
 

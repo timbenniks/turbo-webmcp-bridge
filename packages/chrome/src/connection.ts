@@ -56,6 +56,13 @@ export class BridgeSocket {
 
   start() {
     this.#shouldRun = true;
+    if (
+      this.#ws &&
+      (this.#ws.readyState === WebSocket.OPEN ||
+        this.#ws.readyState === WebSocket.CONNECTING)
+    ) {
+      return;
+    }
     this.#connect();
   }
 
@@ -98,8 +105,14 @@ export class BridgeSocket {
       return;
     }
 
+    if (this.#reconnectTimer) {
+      clearTimeout(this.#reconnectTimer);
+      this.#reconnectTimer = null;
+    }
+
     this.#setState({ status: "connecting", authenticated: false });
     const url = `ws://127.0.0.1:${this.#port}?token=${encodeURIComponent(this.#token)}`;
+    const previous = this.#ws;
 
     try {
       this.#ws = new WebSocket(url);
@@ -112,21 +125,30 @@ export class BridgeSocket {
       return;
     }
 
-    this.#ws.addEventListener("open", () => {
+    if (previous && previous !== this.#ws) {
+      previous.close();
+    }
+
+    const ws = this.#ws;
+
+    ws.addEventListener("open", () => {
+      if (this.#ws !== ws) return;
       void this.#hello();
     });
 
-    this.#ws.addEventListener("message", (event) => {
+    ws.addEventListener("message", (event) => {
+      if (this.#ws !== ws) return;
       void this.#onMessage(String(event.data));
     });
 
-    this.#ws.addEventListener("close", () => {
+    ws.addEventListener("close", () => {
+      if (this.#ws !== ws) return;
       this.#ws = null;
       this.#setState({ status: "disconnected", authenticated: false });
       this.#scheduleReconnect();
     });
 
-    this.#ws.addEventListener("error", () => {
+    ws.addEventListener("error", () => {
       // close will follow
     });
   }

@@ -109,3 +109,144 @@ test("extension can pair and answer browser.tabs.list", async () => {
     await manager.stop();
   }
 });
+
+function testConfig(port, token) {
+  return {
+    ...loadConfig({
+      ...process.env,
+      WEBMCP_BRIDGE_TOKEN: token,
+      WEBMCP_BRIDGE_PORT: String(port),
+      WEBMCP_BRIDGE_TOKEN_PATH: `/tmp/webmcp-bridge-test-token-${port}`,
+    }),
+    port,
+    token,
+  };
+}
+
+async function pairExtension(port, token) {
+  const ws = new WebSocket(`ws://127.0.0.1:${port}?token=${token}`);
+  await new Promise((resolve, reject) => {
+    ws.once("open", resolve);
+    ws.once("error", reject);
+  });
+  ws.send(
+    JSON.stringify({
+      id: "hello_1",
+      type: "request",
+      method: "bridge.hello",
+      params: {
+        protocolVersion: PROTOCOL_VERSION,
+        role: "extension",
+        extensionVersion: "0.1.0",
+        token,
+      },
+    }),
+  );
+  await new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error("hello timeout")), 3000);
+    ws.on("message", (data) => {
+      const msg = JSON.parse(String(data));
+      if (msg.type === "response" && msg.id === "hello_1") {
+        clearTimeout(timer);
+        resolve(undefined);
+      }
+      if (msg.type === "error" && msg.id === "hello_1") {
+        clearTimeout(timer);
+        reject(new Error(msg.error.message));
+      }
+    });
+  });
+  return ws;
+}
+
+test("replacing the extension socket rejects in-flight RPCs", async () => {
+  const port = 19383;
+  const token = "replace-test-token";
+  const manager = new BrowserConnectionManager(testConfig(port, token));
+  await manager.start();
+
+  try {
+    const ws = await pairExtension(port, token);
+    await new Promise((r) => setTimeout(r, 50));
+    assert.equal(manager.isConnected, true);
+
+    const pending = assert.rejects(manager.listTabs(), /replaced|disconnected/i);
+    const replacement = new WebSocket(`ws://127.0.0.1:${port}?token=${token}`);
+    await new Promise((resolve, reject) => {
+      replacement.once("open", resolve);
+      replacement.once("error", reject);
+    });
+    await pending;
+    replacement.close();
+    ws.close();
+  } finally {
+    await manager.stop();
+  }
+});
+
+test("unauthenticated sockets cannot emit registry events", async () => {
+  const port = 19384;
+  const token = "event-auth-test-token";
+  const manager = new BrowserConnectionManager(testConfig(port, token));
+  await manager.start();
+
+  try {
+    let toolsChanged = 0;
+    manager.on("toolsChanged", () => {
+      toolsChanged += 1;
+    });
+
+    const ws = new WebSocket(`ws://127.0.0.1:${port}?token=${token}`);
+    await new Promise((resolve, reject) => {
+      ws.once("open", resolve);
+      ws.once("error", reject);
+    });
+
+    ws.send(
+      JSON.stringify({
+        type: "event",
+        event: "webmcp.tools.changed",
+        payload: { tabId: 1, reason: "toolchange" },
+      }),
+    );
+    await new Promise((r) => setTimeout(r, 50));
+    assert.equal(toolsChanged, 0);
+
+    ws.send(
+      JSON.stringify({
+        id: "hello_1",
+        type: "request",
+        method: "bridge.hello",
+        params: {
+          protocolVersion: PROTOCOL_VERSION,
+          role: "extension",
+          extensionVersion: "0.1.0",
+          token,
+        },
+      }),
+    );
+    await new Promise((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error("hello timeout")), 3000);
+      ws.on("message", (data) => {
+        const msg = JSON.parse(String(data));
+        if (msg.type === "response" && msg.id === "hello_1") {
+          clearTimeout(timer);
+          resolve(undefined);
+        }
+      });
+    });
+
+    ws.send(
+      JSON.stringify({
+        type: "event",
+        event: "webmcp.tools.changed",
+        payload: { tabId: 1, reason: "toolchange" },
+      }),
+    );
+    await new Promise((r) => setTimeout(r, 50));
+    assert.equal(toolsChanged, 1);
+    ws.close();
+  } finally {
+    await manager.stop();
+  }
+});
