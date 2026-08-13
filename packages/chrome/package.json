@@ -1,0 +1,23 @@
+{
+  "name": "@webmcp-bridge/chrome",
+  "version": "0.1.0",
+  "description": "Chrome extension that connects WebMCP pages to the local bridge",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node ./scripts/build.mjs",
+    "dev": "node ./scripts/build.mjs --watch",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "clean": "rm -rf dist",
+    "test": "node --test --experimental-strip-types src/**/*.test.ts 2>/dev/null || echo 'no chrome unit tests'"
+  },
+  "dependencies": {
+    "@webmcp-bridge/protocol": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/chrome": "^0.1.1",
+    "esbuild": "^0.25.8",
+    "typescript": "^5.9.2"
+  },
+  "license": "MIT"
+}

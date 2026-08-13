@@ -1,0 +1,40 @@
+{
+  "name": "@webmcp-bridge/server",
+  "version": "0.1.0",
+  "description": "MCP server that bridges WebMCP browser tools to MCP clients",
+  "type": "module",
+  "bin": {
+    "webmcp-bridge": "./dist/cli.js"
+  },
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "dev": "tsc -p tsconfig.json --watch",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "clean": "rm -rf dist",
+    "start": "node dist/cli.js",
+    "test": "node --test src/**/*.test.mjs"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.30.0",
+    "@webmcp-bridge/protocol": "workspace:*",
+    "ws": "^8.18.3",
+    "zod": "^4.0.0"
+  },
+  "devDependencies": {
+    "@types/node": "^24.2.1",
+    "@types/ws": "^8.18.1",
+    "typescript": "^5.9.2"
+  },
+  "license": "MIT"
+}
