@@ -16,6 +16,13 @@ cpSync(join(root, "manifest.json"), join(dist, "manifest.json"));
 cpSync(join(root, "src/popup/popup.html"), join(dist, "popup/popup.html"));
 cpSync(join(root, "src/popup/popup.css"), join(dist, "popup/popup.css"));
 cpSync(join(root, "icons"), join(dist, "icons"), { recursive: true });
+// Keep source art in repo, not in the loadable extension bundle
+try {
+  const { unlinkSync } = await import("node:fs");
+  unlinkSync(join(dist, "icons/icon-source.png"));
+} catch {
+  // optional
+}
 
 const shared = {
   bundle: true,
