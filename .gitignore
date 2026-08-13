@@ -11,3 +11,4 @@ coverage/
 packages/chrome/dist/
 examples/test-site/dist/
 .webmcp-bridge/
+dist-release/

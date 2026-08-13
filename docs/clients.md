@@ -1,23 +1,53 @@
 # MCP clients
 
-WebMCP Bridge speaks standard MCP over stdio. No client-specific logic lives in the server.
+WebMCP Bridge speaks standard MCP over **stdio**. No client-specific logic lives in the server.
 
-## Claude Code
+## From this repo (today)
+
+After `pnpm build`:
+
+```bash
+node /absolute/path/to/turbo-webmcp-bridge/packages/server/dist/cli.js
+```
+
+Or the thin wrapper:
+
+```bash
+node /absolute/path/to/turbo-webmcp-bridge/packages/webmcp-bridge/bin.js
+```
+
+### Claude Code
+
+```bash
+cd /path/to/turbo-webmcp-bridge
+claude mcp add webmcp -- node "$PWD/packages/server/dist/cli.js"
+```
+
+### Cursor
+
+```json
+{
+  "mcpServers": {
+    "webmcp": {
+      "command": "node",
+      "args": ["/absolute/path/to/turbo-webmcp-bridge/packages/server/dist/cli.js"]
+    }
+  }
+}
+```
+
+### Codex / Pi
+
+Same `command` + `args` as Cursor.
+
+## After npm publish (planned)
+
+See [distribution.md](./distribution.md). Then every client uses the same install:
 
 ```bash
 claude mcp add webmcp -- npx -y webmcp-bridge
 ```
 
-Or point at a local checkout:
-
-```bash
-claude mcp add webmcp -- node /path/to/webmcp-bridge/packages/server/dist/cli.js
-```
-
-## Codex
-
-Configure the same stdio command in Codex MCP settings / CLI:
-
 ```json
 {
   "mcpServers": {
@@ -28,25 +58,6 @@ Configure the same stdio command in Codex MCP settings / CLI:
   }
 }
 ```
-
-## Cursor
-
-Add an MCP server entry:
-
-```json
-{
-  "mcpServers": {
-    "webmcp": {
-      "command": "npx",
-      "args": ["-y", "webmcp-bridge"]
-    }
-  }
-}
-```
-
-## Pi
-
-Any MCP-compatible client that can launch a stdio server can use the same command.
 
 ## Stable tools
 

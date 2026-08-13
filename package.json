@@ -13,7 +13,10 @@
     "dev": "pnpm -r --parallel run dev",
     "typecheck": "pnpm -r run typecheck",
     "test": "pnpm -r run test",
-    "clean": "pnpm -r run clean"
+    "clean": "pnpm -r run clean",
+    "extension:pack": "pnpm --filter @webmcp-bridge/chrome build && node ./scripts/pack-extension.mjs",
+    "start:bridge": "pnpm --filter @webmcp-bridge/server start",
+    "start:demo": "pnpm --filter @webmcp-bridge/test-site start"
   },
   "license": "MIT",
   "repository": {
