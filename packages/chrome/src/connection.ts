@@ -17,12 +17,18 @@ export interface ConnectionState {
   connectedAt?: number;
 }
 
-type Handler = (
-  request: BridgeRequest,
-) => Promise<unknown>;
+type Handler = (request: BridgeRequest) => Promise<unknown>;
+
+const PROBE_TIMEOUT_MS = 800;
+const BACKOFF_MIN_MS = 2_000;
+const BACKOFF_MAX_MS = 60_000;
 
 /**
  * Maintains a reconnecting WebSocket to the local MCP bridge.
+ *
+ * The MCP client (Cursor / Claude / …) owns starting the bridge process.
+ * Before opening a WebSocket we HTTP-probe the hub so Chrome does not spam
+ * ERR_CONNECTION_REFUSED when nothing is listening yet.
  */
 export class BridgeSocket {
   #port: number;
@@ -31,6 +37,9 @@ export class BridgeSocket {
   #handler: Handler;
   #reconnectTimer: ReturnType<typeof setTimeout> | null = null;
   #shouldRun = false;
+  #backoffMs = BACKOFF_MIN_MS;
+  #opened = false;
+  #connectGen = 0;
   #state: ConnectionState = {
     status: "disconnected",
     authenticated: false,
@@ -56,6 +65,7 @@ export class BridgeSocket {
 
   start() {
     this.#shouldRun = true;
+    this.#backoffMs = BACKOFF_MIN_MS;
     if (
       this.#ws &&
       (this.#ws.readyState === WebSocket.OPEN ||
@@ -63,13 +73,27 @@ export class BridgeSocket {
     ) {
       return;
     }
-    this.#connect();
+    void this.#connect();
+  }
+
+  /** Reset backoff and try again (popup open / Save & connect). */
+  kick() {
+    if (!this.#shouldRun && !this.#token) return;
+    this.#shouldRun = true;
+    this.#backoffMs = BACKOFF_MIN_MS;
+    if (this.#reconnectTimer) {
+      clearTimeout(this.#reconnectTimer);
+      this.#reconnectTimer = null;
+    }
+    void this.#connect();
   }
 
   stop() {
     this.#shouldRun = false;
+    this.#connectGen += 1;
     if (this.#reconnectTimer) clearTimeout(this.#reconnectTimer);
     this.#reconnectTimer = null;
+    this.#backoffMs = BACKOFF_MIN_MS;
     this.#ws?.close();
     this.#ws = null;
     this.#setState({ status: "disconnected", authenticated: false });
@@ -79,7 +103,10 @@ export class BridgeSocket {
     const same = this.#port === port && this.#token === token;
     this.#port = port;
     this.#token = token;
-    if (!this.#shouldRun) return;
+    if (!token) {
+      this.stop();
+      return;
+    }
     if (
       same &&
       this.#ws &&
@@ -90,7 +117,8 @@ export class BridgeSocket {
     }
     this.stop();
     this.#shouldRun = true;
-    this.#connect();
+    this.#backoffMs = BACKOFF_MIN_MS;
+    void this.#connect();
   }
 
   #setState(partial: Partial<ConnectionState>) {
@@ -102,7 +130,24 @@ export class BridgeSocket {
     this.#onState?.(this.state);
   }
 
-  #connect() {
+  async #probeHub(): Promise<boolean> {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), PROBE_TIMEOUT_MS);
+    try {
+      const res = await fetch(`http://127.0.0.1:${this.#port}/`, {
+        method: "GET",
+        cache: "no-store",
+        signal: ctrl.signal,
+      });
+      return res.ok;
+    } catch {
+      return false;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  async #connect() {
     if (!this.#shouldRun) return;
     if (!this.#token) {
       this.#setState({
@@ -118,9 +163,25 @@ export class BridgeSocket {
       this.#reconnectTimer = null;
     }
 
+    const gen = ++this.#connectGen;
     this.#setState({ status: "connecting", authenticated: false });
+
+    const hubUp = await this.#probeHub();
+    if (gen !== this.#connectGen || !this.#shouldRun) return;
+
+    if (!hubUp) {
+      this.#setState({
+        status: "disconnected",
+        authenticated: false,
+        lastError: `Waiting for MCP client to start the bridge on 127.0.0.1:${this.#port}`,
+      });
+      this.#scheduleReconnect();
+      return;
+    }
+
     const url = `ws://127.0.0.1:${this.#port}?token=${encodeURIComponent(this.#token)}`;
     const previous = this.#ws;
+    this.#opened = false;
 
     try {
       this.#ws = new WebSocket(url);
@@ -141,6 +202,8 @@ export class BridgeSocket {
 
     ws.addEventListener("open", () => {
       if (this.#ws !== ws) return;
+      this.#opened = true;
+      this.#backoffMs = BACKOFF_MIN_MS;
       void this.#hello();
     });
 
@@ -152,7 +215,15 @@ export class BridgeSocket {
     ws.addEventListener("close", () => {
       if (this.#ws !== ws) return;
       this.#ws = null;
-      this.#setState({ status: "disconnected", authenticated: false });
+      if (!this.#opened) {
+        this.#setState({
+          status: "disconnected",
+          authenticated: false,
+          lastError: `Waiting for MCP client to start the bridge on 127.0.0.1:${this.#port}`,
+        });
+      } else {
+        this.#setState({ status: "disconnected", authenticated: false });
+      }
       this.#scheduleReconnect();
     });
 
@@ -164,10 +235,12 @@ export class BridgeSocket {
   #scheduleReconnect() {
     if (!this.#shouldRun) return;
     if (this.#reconnectTimer) return;
+    const delay = this.#backoffMs;
+    this.#backoffMs = Math.min(this.#backoffMs * 2, BACKOFF_MAX_MS);
     this.#reconnectTimer = setTimeout(() => {
       this.#reconnectTimer = null;
-      this.#connect();
-    }, 1500);
+      void this.#connect();
+    }, delay);
   }
 
   async #hello() {
@@ -219,7 +292,6 @@ export class BridgeSocket {
     }
 
     if (parsed.type === "event") {
-      // bridge.ready etc. — state already handled via hello response
       return;
     }
 

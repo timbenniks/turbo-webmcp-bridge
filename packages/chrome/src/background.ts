@@ -12,8 +12,8 @@ import { BridgeSocket, type ConnectionState } from "./connection.js";
 import { KEEPALIVE_PORT } from "./keepalive.js";
 import {
   callToolInTab,
-  getFocusedActiveTab,
   getTabContext,
+  getTargetTab,
   listBridgeTabs,
   listToolsForTab,
 } from "./webmcp.js";
@@ -25,6 +25,8 @@ interface StoredSettings {
   token: string;
   port: number;
   agentAccess: "allow" | "ask" | "deny";
+  /** When set, agents use this tab instead of whatever Chrome has focused. */
+  pinnedTabId: number | null;
   recent: Array<{
     tool: string;
     origin: string;
@@ -37,6 +39,7 @@ const DEFAULT_SETTINGS: StoredSettings = {
   token: "",
   port: DEFAULT_BRIDGE_PORT,
   agentAccess: "allow",
+  pinnedTabId: null,
   recent: [],
 };
 
@@ -53,6 +56,7 @@ async function loadSettings(): Promise<StoredSettings> {
     "token",
     "port",
     "agentAccess",
+    "pinnedTabId",
     "recent",
   ]);
   settings = {
@@ -65,9 +69,28 @@ async function loadSettings(): Promise<StoredSettings> {
       stored.agentAccess === "allow"
         ? stored.agentAccess
         : "allow",
+    pinnedTabId:
+      typeof stored.pinnedTabId === "number" ? stored.pinnedTabId : null,
     recent: Array.isArray(stored.recent) ? stored.recent : [],
   };
   return settings;
+}
+
+function notifyTargetChanged(tabId: number) {
+  socket?.sendEvent("browser.tabs.changed", {});
+  socket?.sendEvent("webmcp.tools.changed", {
+    tabId,
+    reason: "refresh",
+  });
+}
+
+async function resolveTargetTab() {
+  const resolved = await getTargetTab(settings.pinnedTabId);
+  if (settings.pinnedTabId != null && resolved.pinnedTabId == null) {
+    // Pinned tab disappeared — clear stale pin.
+    await saveSettings({ pinnedTabId: null });
+  }
+  return resolved;
 }
 
 async function saveSettings(partial: Partial<StoredSettings>) {
@@ -96,7 +119,7 @@ async function handleBridgeRequest(request: BridgeRequest): Promise<unknown> {
 
   switch (request.method) {
     case "browser.tabs.list":
-      return listBridgeTabs() satisfies Promise<TabsListResult>;
+      return listBridgeTabs(settings.pinnedTabId) satisfies Promise<TabsListResult>;
 
     case "browser.tab.activate": {
       const tabId = (request.params as { tabId: number }).tabId;
@@ -115,8 +138,8 @@ async function handleBridgeRequest(request: BridgeRequest): Promise<unknown> {
       };
       let tabId = params.tabId;
       if (tabId == null || params.activeOnly) {
-        const active = await getFocusedActiveTab();
-        tabId = active?.id;
+        const { tab } = await resolveTargetTab();
+        tabId = tab?.id;
       }
       if (tabId == null) {
         const empty: ToolsListResult = { tabId: null, tools: [] };
@@ -136,8 +159,8 @@ async function handleBridgeRequest(request: BridgeRequest): Promise<unknown> {
       const params = (request.params ?? {}) as { tabId?: number };
       let tabId = params.tabId;
       if (tabId == null) {
-        const active = await getFocusedActiveTab();
-        tabId = active?.id;
+        const { tab } = await resolveTargetTab();
+        tabId = tab?.id;
       }
       if (tabId == null) {
         const empty: ContextGetResult = {
@@ -335,7 +358,10 @@ chrome.runtime.onConnect.addListener((port) => {
   port.onMessage.addListener(() => {
     // Incoming ticks reset the service worker idle timer.
   });
-  port.onDisconnect.addListener(() => keepalivePorts.delete(port));
+  port.onDisconnect.addListener(() => {
+    void chrome.runtime.lastError;
+    keepalivePorts.delete(port);
+  });
 });
 
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
@@ -351,41 +377,69 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     return;
   }
 
+  if (message?.type === "nudge-connection") {
+    void (async () => {
+      await loadSettings();
+      if (settings.token) {
+        ensureSocket();
+        socket?.kick();
+      }
+      sendResponse({ ok: true, connectionState });
+    })();
+    return true;
+  }
+
   if (message?.type === "get-popup-state") {
     void (async () => {
       await loadSettings();
-      const active = await getFocusedActiveTab();
-      let toolCount = 0;
-      let origin: string | null = null;
-      let webmcp = false;
-      if (active?.id != null) {
+      const listed = await listBridgeTabs(settings.pinnedTabId);
+      if (
+        settings.pinnedTabId != null &&
+        listed.pinnedTabId == null
+      ) {
+        await saveSettings({ pinnedTabId: null });
+      }
+      const targetId = listed.activeTabId;
+      const targetInfo = listed.tabs.find((t) => t.id === targetId) ?? null;
+      let toolCount = targetInfo?.toolCount ?? 0;
+      let origin = targetInfo?.origin ?? null;
+      let webmcp = Boolean(targetInfo?.webmcp);
+      let title = targetInfo?.title;
+      let url = targetInfo?.url;
+      if (targetId != null && !targetInfo) {
         try {
-          const tools = await listToolsForTab(active.id);
+          const tab = await chrome.tabs.get(targetId);
+          title = tab.title;
+          url = tab.url;
+          const tools = await listToolsForTab(targetId);
           toolCount = tools.length;
           webmcp = tools.length > 0;
           origin = tools[0]?.origin ?? null;
+          if (!origin && tab.url) {
+            try {
+              origin = new URL(tab.url).origin;
+            } catch {
+              origin = null;
+            }
+          }
         } catch {
           // ignore
-        }
-        if (!origin && active.url) {
-          try {
-            origin = new URL(active.url).origin;
-          } catch {
-            origin = null;
-          }
         }
       }
       sendResponse({
         settings,
         connectionState,
-        currentTab: active
+        tabs: listed.tabs,
+        pinnedTabId: listed.pinnedTabId,
+        currentTab: targetId != null
           ? {
-              id: active.id,
-              title: active.title,
-              url: active.url,
+              id: targetId,
+              title,
+              url,
               origin,
               webmcp,
               toolCount,
+              pinned: listed.pinnedTabId === targetId,
             }
           : null,
       });
@@ -395,12 +449,25 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
 
   if (message?.type === "save-settings") {
     void (async () => {
-      await saveSettings(message.settings ?? {});
+      const next = { ...(message.settings ?? {}) } as Partial<StoredSettings>;
+      if ("pinnedTabId" in next) {
+        const raw = next.pinnedTabId;
+        next.pinnedTabId =
+          typeof raw === "number" && Number.isFinite(raw) ? raw : null;
+      }
+      const pinChanged = "pinnedTabId" in next;
+      await saveSettings(next);
       ensureSocket();
       if (settings.token) {
         socket?.start();
       } else {
         socket?.stop();
+      }
+      if (pinChanged) {
+        notifyTargetChanged(settings.pinnedTabId ?? -1);
+      }
+      if (settings.token) {
+        socket?.kick();
       }
       sendResponse({ ok: true, settings, connectionState });
     })();
@@ -411,6 +478,8 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
 });
 
 chrome.tabs.onActivated.addListener(() => {
+  // Focus changes only matter when not pinned.
+  if (settings.pinnedTabId != null) return;
   socket?.sendEvent("browser.tabs.changed", {});
   socket?.sendEvent("webmcp.tools.changed", {
     tabId: -1,
@@ -419,6 +488,11 @@ chrome.tabs.onActivated.addListener(() => {
 });
 
 chrome.tabs.onRemoved.addListener((tabId) => {
+  if (settings.pinnedTabId === tabId) {
+    void saveSettings({ pinnedTabId: null }).then(() => {
+      notifyTargetChanged(-1);
+    });
+  }
   socket?.sendEvent("webmcp.tools.changed", {
     tabId,
     reason: "tab_closed",

@@ -126,6 +126,14 @@ button {
   color: var(--ink);
 }
 
+select {
+  margin-bottom: 6px;
+}
+
+#tab-mode {
+  margin: 0 0 6px;
+}
+
 button {
   margin-top: 10px;
   background: var(--accent);

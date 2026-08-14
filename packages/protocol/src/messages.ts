@@ -89,6 +89,8 @@ export interface TabInfo {
   windowId: number;
   active: boolean;
   focused: boolean;
+  /** True when this tab is the extension's pinned agent target. */
+  pinned?: boolean;
   title: string;
   url: string;
   origin: string | null;
@@ -98,7 +100,10 @@ export interface TabInfo {
 
 export interface TabsListResult {
   tabs: TabInfo[];
+  /** Resolved default target: pinned tab if set, otherwise focused active tab. */
   activeTabId: number | null;
+  /** Explicit pin from the extension popup; null when following focus. */
+  pinnedTabId?: number | null;
 }
 
 export interface TabActivateParams {
@@ -128,7 +133,7 @@ export interface WebMcpToolDescriptor {
 
 export interface ToolsListParams {
   tabId?: number;
-  /** When true (default), use the focused window's active tab if tabId omitted. */
+  /** When true (default), use the pinned or focused target tab if tabId omitted. */
   activeOnly?: boolean;
 }
 

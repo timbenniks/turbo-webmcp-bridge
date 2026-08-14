@@ -177,7 +177,7 @@ Whenever you want agents to talk to the browser:
 
 1. Chrome is open (same profile as the extension)  
 2. Extension shows **Connected**  
-3. The tab you care about is focused (dynamic `web.*` tools come from the **active tab in the focused window**)  
+3. Pin the tab you care about in the extension popup (or keep it focused — dynamic `web.*` tools come from the **pinned target**, else the focused tab)  
 4. Your MCP client is running with `webmcp` configured  
 
 Then talk normally:
@@ -201,7 +201,7 @@ Then talk normally:
 
 ### Preferred (dynamic)
 
-Whatever the **focused** page registers, namespaced as:
+Whatever the **target** page registers (pinned tab, or focused tab when none is pinned), namespaced as:
 
 ```text
 web.<toolName>
@@ -233,11 +233,14 @@ Details: [docs/security.md](./docs/security.md).
 
 | Symptom | Fix |
 | --- | --- |
-| Extension stuck on “Not connected” | Start the MCP server / client so the bridge is listening; re-paste `~/.webmcp-bridge/token` |
+| Extension Errors: bfcache / “message channel is closed” | Reload extension after this build; keepalive is offscreen-only now (content scripts no longer hold ports) |
+| Extension Errors: `ERR_CONNECTION_REFUSED` on `:9382` | Should stop after this build — extension HTTP-probes first. Still means the MCP client has not started the bridge yet |
+| Extension stuck on “Not connected” / “Waiting for MCP client…” | Start Cursor/Claude with `webmcp` configured so it spawns `cli.js`; then open the popup (or Save & connect) |
 | `Chrome extension is not connected` in the agent | Reload the unpacked extension after a rebuild, then Save & connect once. The popup does not need to stay open — keep-alive holds the socket. |
 | `Boolean(document.modelContext)` is false | Enable `#enable-webmcp-testing` and relaunch Chrome |
 | Demo shows “WebMCP unavailable” | Same flag; hard-refresh the demo tab |
-| Agent sees no `web.*` tools | Focus the WebMCP tab; call `webmcp_list_tools` or `browser_list_tabs` |
+| Agent sees no `web.*` tools | Pin the WebMCP tab in the extension popup (or focus it); call `webmcp_list_tools` or `browser_list_tabs` |
+| Agent targets the wrong tab (Meet, slides, etc.) | Open the extension popup → **Target tab** → pick the demo/site tab (pins it so focus no longer matters) |
 | Tools feel “stale” after navigation | Expected — registry invalidates on navigation / `toolchange`; ask the client to refresh tools |
 | MCP tool discovery failed / `Connection closed` | Another bridge already owns `9382`. Do not run `pnpm start:bridge` while Cursor (or Claude) also launches the CLI. `lsof -nP -iTCP:9382 -sTCP:LISTEN` then stop that PID and restart the MCP server in settings |
 | Port in use | Stop the extra process, or `WEBMCP_BRIDGE_PORT=9383` (match the port in the extension popup) |

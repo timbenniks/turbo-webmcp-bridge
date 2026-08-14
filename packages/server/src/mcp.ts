@@ -19,7 +19,7 @@ const STABLE_TOOLS = [
   {
     name: "browser_list_tabs",
     description:
-      "List open Chrome tabs visible to WebMCP Bridge, including whether each tab exposes WebMCP tools. Prefer the active focused tab for interaction.",
+      "List open Chrome tabs visible to WebMCP Bridge, including whether each tab exposes WebMCP tools and which tab is pinned as the agent target. Prefer the pinned target (or focused tab when none is pinned).",
     inputSchema: {
       type: "object" as const,
       properties: {},
@@ -28,13 +28,13 @@ const STABLE_TOOLS = [
   {
     name: "browser_get_context",
     description:
-      "Get context for the active (or specified) browser tab: URL, title, origin, WebMCP availability, and selection context when the page exposes it.",
+      "Get context for the target (or specified) browser tab: URL, title, origin, WebMCP availability, and selection context when the page exposes it. Defaults to the pinned tab when set.",
     inputSchema: {
       type: "object" as const,
       properties: {
         tabId: {
           type: "number",
-          description: "Optional Chrome tab id. Defaults to the active tab.",
+          description: "Optional Chrome tab id. Defaults to the pinned target tab, or the focused tab when none is pinned.",
         },
       },
     },
@@ -42,13 +42,13 @@ const STABLE_TOOLS = [
   {
     name: "webmcp_list_tools",
     description:
-      "List WebMCP tools exposed by the active browser tab (or a specific tab). Prefer dynamic web.* tools when available.",
+      "List WebMCP tools exposed by the target browser tab (or a specific tab). Defaults to the pinned tab when set. Prefer dynamic web.* tools when available.",
     inputSchema: {
       type: "object" as const,
       properties: {
         tabId: {
           type: "number",
-          description: "Optional Chrome tab id. Defaults to the active tab.",
+          description: "Optional Chrome tab id. Defaults to the pinned target tab, or the focused tab when none is pinned.",
         },
       },
     },
@@ -371,7 +371,7 @@ export class WebMcpBridgeMcpServer {
       const webName = fromMcpToolName(mcpName);
       return textResult(
         {
-          error: `Tool ${mcpName} is not available on the active tab`,
+          error: `Tool ${mcpName} is not available on the target tab`,
           webmcpName: webName,
           activeTabId: this.registry.snapshot.tabId,
           available: this.registry.list().map((t) => toMcpToolName(t.name)),

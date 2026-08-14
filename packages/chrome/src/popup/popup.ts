@@ -1,8 +1,20 @@
+interface PopupTab {
+  id: number;
+  title: string;
+  url: string;
+  origin: string | null;
+  webmcp: boolean;
+  toolCount?: number;
+  focused?: boolean;
+  pinned?: boolean;
+}
+
 interface PopupState {
   settings: {
     token: string;
     port: number;
     agentAccess: "allow" | "ask" | "deny";
+    pinnedTabId: number | null;
     recent: Array<{ tool: string; origin: string; at: number; ok: boolean }>;
   };
   connectionState: {
@@ -10,6 +22,8 @@ interface PopupState {
     authenticated: boolean;
     lastError?: string;
   };
+  tabs: PopupTab[];
+  pinnedTabId: number | null;
   currentTab: {
     id?: number;
     title?: string;
@@ -17,11 +31,14 @@ interface PopupState {
     origin: string | null;
     webmcp: boolean;
     toolCount: number;
+    pinned?: boolean;
   } | null;
 }
 
 const statusDot = document.getElementById("status-dot")!;
 const statusText = document.getElementById("status-text")!;
+const targetTab = document.getElementById("target-tab") as HTMLSelectElement;
+const tabMode = document.getElementById("tab-mode")!;
 const tabOrigin = document.getElementById("tab-origin")!;
 const tabTools = document.getElementById("tab-tools")!;
 const agentAccess = document.getElementById("agent-access") as HTMLSelectElement;
@@ -30,6 +47,53 @@ const portInput = document.getElementById("port") as HTMLInputElement;
 const saveBtn = document.getElementById("save") as HTMLButtonElement;
 const errorEl = document.getElementById("error")!;
 const recentEl = document.getElementById("recent")!;
+
+let suppressTargetChange = false;
+
+function truncate(text: string, max = 42): string {
+  if (text.length <= max) return text;
+  return `${text.slice(0, max - 1)}…`;
+}
+
+function tabLabel(tab: PopupTab): string {
+  const title = truncate(tab.title || tab.origin || tab.url || `Tab ${tab.id}`);
+  const mark = tab.webmcp ? "● " : "○ ";
+  return `${mark}${title}`;
+}
+
+function renderTargetOptions(state: PopupState) {
+  const selected =
+    state.pinnedTabId != null ? String(state.pinnedTabId) : "";
+  suppressTargetChange = true;
+  targetTab.innerHTML = "";
+
+  const follow = document.createElement("option");
+  follow.value = "";
+  follow.textContent = "Follow focused tab";
+  targetTab.appendChild(follow);
+
+  for (const tab of state.tabs) {
+    const opt = document.createElement("option");
+    opt.value = String(tab.id);
+    opt.textContent = tabLabel(tab);
+    opt.title = tab.url;
+    targetTab.appendChild(opt);
+  }
+
+  // Keep a stale pin visible until storage clears it.
+  if (
+    selected &&
+    !state.tabs.some((t) => String(t.id) === selected)
+  ) {
+    const stale = document.createElement("option");
+    stale.value = selected;
+    stale.textContent = `○ Tab ${selected} (closed)`;
+    targetTab.appendChild(stale);
+  }
+
+  targetTab.value = selected;
+  suppressTargetChange = false;
+}
 
 function render(state: PopupState) {
   const cs = state.connectionState;
@@ -51,7 +115,13 @@ function render(state: PopupState) {
     statusText.textContent = "Not connected — paste pairing token";
   }
 
+  renderTargetOptions(state);
+
   const tab = state.currentTab;
+  const pinned = state.pinnedTabId != null;
+  tabMode.textContent = pinned
+    ? "Pinned — agents ignore Chrome focus"
+    : "Following focused tab";
   tabOrigin.textContent = tab?.origin ?? tab?.url ?? "—";
   tabTools.textContent = tab?.webmcp
     ? `${tab.toolCount} WebMCP tool${tab.toolCount === 1 ? "" : "s"}`
@@ -77,6 +147,19 @@ async function refresh() {
   })) as PopupState;
   render(state);
 }
+
+targetTab.addEventListener("change", () => {
+  if (suppressTargetChange) return;
+  void (async () => {
+    const value = targetTab.value;
+    const pinnedTabId = value ? Number(value) : null;
+    await chrome.runtime.sendMessage({
+      type: "save-settings",
+      settings: { pinnedTabId },
+    });
+    await refresh();
+  })();
+});
 
 saveBtn.addEventListener("click", () => {
   void (async () => {
@@ -106,5 +189,6 @@ agentAccess.addEventListener("change", () => {
   });
 });
 
+void chrome.runtime.sendMessage({ type: "nudge-connection" }).catch(() => {});
 void refresh();
 setInterval(() => void refresh(), 1500);

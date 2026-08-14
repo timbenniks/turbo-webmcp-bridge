@@ -17,12 +17,40 @@ export async function getFocusedActiveTab(): Promise<chrome.tabs.Tab | null> {
   return focused.tabs.find((t) => t.active) ?? null;
 }
 
-export async function listBridgeTabs(): Promise<{
+function isHttpTab(tab: chrome.tabs.Tab | null | undefined): tab is chrome.tabs.Tab {
+  const url = tab?.url ?? "";
+  return Boolean(tab && (url.startsWith("http://") || url.startsWith("https://")));
+}
+
+/** Resolve the tab agents should use: pinned target if still open, else focused active. */
+export async function getTargetTab(
+  pinnedTabId: number | null,
+): Promise<{ tab: chrome.tabs.Tab | null; pinnedTabId: number | null }> {
+  if (pinnedTabId != null) {
+    try {
+      const pinned = await chrome.tabs.get(pinnedTabId);
+      if (isHttpTab(pinned)) {
+        return { tab: pinned, pinnedTabId };
+      }
+    } catch {
+      // Tab closed or inaccessible — fall through to focus.
+    }
+  }
+  const focused = await getFocusedActiveTab();
+  return { tab: focused, pinnedTabId: null };
+}
+
+export async function listBridgeTabs(
+  pinnedTabId: number | null = null,
+): Promise<{
   tabs: TabInfo[];
   activeTabId: number | null;
+  pinnedTabId: number | null;
 }> {
   const chromeTabs = await chrome.tabs.query({});
   const focused = await getFocusedActiveTab();
+  const { tab: target, pinnedTabId: resolvedPin } =
+    await getTargetTab(pinnedTabId);
   const tabs: TabInfo[] = [];
 
   for (const tab of chromeTabs) {
@@ -33,7 +61,7 @@ export async function listBridgeTabs(): Promise<{
     let webmcp = false;
     let toolCount: number | undefined;
     try {
-      const probe = await sendToTab< { webmcp?: boolean; tools?: unknown[] } >(
+      const probe = await sendToTab<{ webmcp?: boolean; tools?: unknown[] }>(
         tab.id,
         0,
         "hasWebmcp",
@@ -56,6 +84,7 @@ export async function listBridgeTabs(): Promise<{
       windowId: tab.windowId,
       active: Boolean(tab.active),
       focused: focused?.id === tab.id,
+      pinned: resolvedPin === tab.id,
       title: tab.title ?? "",
       url,
       origin: originFromUrl(url),
@@ -64,7 +93,17 @@ export async function listBridgeTabs(): Promise<{
     });
   }
 
-  return { tabs, activeTabId: focused?.id ?? null };
+  // WebMCP-capable tabs first, then title — easier to pick in the popup.
+  tabs.sort((a, b) => {
+    if (a.webmcp !== b.webmcp) return a.webmcp ? -1 : 1;
+    return a.title.localeCompare(b.title);
+  });
+
+  return {
+    tabs,
+    activeTabId: target?.id ?? null,
+    pinnedTabId: resolvedPin,
+  };
 }
 
 export async function listToolsForTab(

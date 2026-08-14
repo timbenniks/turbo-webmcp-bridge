@@ -72,7 +72,7 @@ Always available once the extension is paired:
 
 ## Dynamic tools
 
-When the active tab exposes WebMCP tools, they also appear as:
+When the target tab (pinned in the extension, or focused when none is pinned) exposes WebMCP tools, they also appear as:
 
 - `web.<toolName>`
 
