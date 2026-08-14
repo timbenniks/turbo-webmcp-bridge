@@ -35,10 +35,15 @@ mkdirSync(stage, { recursive: true });
 cpSync(chromeDist, stage, { recursive: true });
 
 // Drop source maps from the distributable zip (smaller, less noisy)
-for (const name of ["background.js.map", "content.js.map", "page-bridge.js.map"]) {
+for (const name of [
+  "background.js.map",
+  "content.js.map",
+  "page-bridge.js.map",
+]) {
   rmSync(join(stage, name), { force: true });
 }
 rmSync(join(stage, "popup/popup.js.map"), { force: true });
+rmSync(join(stage, "offscreen/offscreen.js.map"), { force: true });
 
 writeFileSync(
   join(stage, "INSTALL.txt"),

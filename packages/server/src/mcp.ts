@@ -103,6 +103,7 @@ export class WebMcpBridgeMcpServer {
   readonly #config: BridgeConfig;
   #refreshing = false;
   #refreshQueued = false;
+  #hubError: Error | null = null;
 
   constructor(config: BridgeConfig) {
     this.#config = config;
@@ -415,6 +416,11 @@ export class WebMcpBridgeMcpServer {
   }
 
   #assertConnected() {
+    if (this.#hubError) {
+      throw Object.assign(new Error(this.#hubError.message), {
+        code: "HUB_UNAVAILABLE",
+      });
+    }
     if (!this.connection.isConnected) {
       throw Object.assign(
         new Error(
@@ -426,7 +432,28 @@ export class WebMcpBridgeMcpServer {
   }
 
   async start(): Promise<void> {
+    // Piped stdin = an MCP client (Cursor, Claude Code, …) owns this process.
+    // Bind stdio first so a busy hub port cannot kill tool discovery.
+    const piped = process.stdin.isTTY !== true;
+    if (piped) {
+      await this.#connectStdio();
+      try {
+        await this.connection.start();
+        this.#hubError = null;
+      } catch (err) {
+        this.#hubError = err instanceof Error ? err : new Error(String(err));
+        process.stderr.write(
+          `[webmcp-bridge] hub unavailable: ${this.#hubError.message}\n`,
+        );
+      }
+      return;
+    }
+
     await this.connection.start();
+    await this.#connectStdio();
+  }
+
+  async #connectStdio() {
     const transport = new StdioServerTransport();
     await this.server.connect(transport);
     process.stderr.write("[webmcp-bridge] MCP stdio transport ready\n");

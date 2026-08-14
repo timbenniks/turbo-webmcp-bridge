@@ -4,7 +4,7 @@
   "short_name": "Bridge",
   "version": "0.1.0",
   "description": "Let coding agents use the tools your open tabs already expose — live, visible, no automation circus.",
-  "permissions": ["tabs", "storage", "scripting", "activeTab"],
+  "permissions": ["tabs", "storage", "scripting", "activeTab", "offscreen"],
   "host_permissions": ["http://*/*", "https://*/*"],
   "background": {
     "service_worker": "background.js",

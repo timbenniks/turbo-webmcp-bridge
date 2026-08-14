@@ -14,6 +14,8 @@ export interface BridgeConfig {
   tokenPath: string;
   mutatingPermissionMode: "ask" | "allow" | "deny";
   requestTimeoutMs: number;
+  /** WebSocket ping interval. 0 disables. */
+  heartbeatIntervalMs: number;
 }
 
 function defaultTokenPath(): string {
@@ -56,6 +58,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): BridgeConfig {
     );
   }
 
+  const heartbeatIntervalMs = Number(env.WEBMCP_BRIDGE_HEARTBEAT_MS ?? 20_000);
+
   return {
     host: "127.0.0.1",
     port: Number.isFinite(port) ? port : DEFAULT_BRIDGE_PORT,
@@ -65,6 +69,9 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): BridgeConfig {
       ? mode
       : "allow",
     requestTimeoutMs: Number(env.WEBMCP_BRIDGE_TIMEOUT_MS ?? 30_000),
+    heartbeatIntervalMs: Number.isFinite(heartbeatIntervalMs)
+      ? heartbeatIntervalMs
+      : 20_000,
   };
 }
 

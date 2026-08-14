@@ -103,6 +103,8 @@ The status dot should turn green: *Connected to local MCP bridge*.
 
 **Option B — start the bridge yourself**
 
+Only if your MCP client is **not** already launching the same CLI. This command *is* the MCP+WS process; two copies will fight for port `9382`.
+
 ```bash
 pnpm --filter @webmcp-bridge/server start
 ```
@@ -232,12 +234,13 @@ Details: [docs/security.md](./docs/security.md).
 | Symptom | Fix |
 | --- | --- |
 | Extension stuck on “Not connected” | Start the MCP server / client so the bridge is listening; re-paste `~/.webmcp-bridge/token` |
-| `Chrome extension is not connected` in the agent | Open the popup; confirm green status; reload the extension after rebuilds |
+| `Chrome extension is not connected` in the agent | Reload the unpacked extension after a rebuild, then Save & connect once. The popup does not need to stay open — keep-alive holds the socket. |
 | `Boolean(document.modelContext)` is false | Enable `#enable-webmcp-testing` and relaunch Chrome |
 | Demo shows “WebMCP unavailable” | Same flag; hard-refresh the demo tab |
 | Agent sees no `web.*` tools | Focus the WebMCP tab; call `webmcp_list_tools` or `browser_list_tabs` |
 | Tools feel “stale” after navigation | Expected — registry invalidates on navigation / `toolchange`; ask the client to refresh tools |
-| Port in use | `WEBMCP_BRIDGE_PORT=9383` (match the port in the extension popup) |
+| MCP tool discovery failed / `Connection closed` | Another bridge already owns `9382`. Do not run `pnpm start:bridge` while Cursor (or Claude) also launches the CLI. `lsof -nP -iTCP:9382 -sTCP:LISTEN` then stop that PID and restart the MCP server in settings |
+| Port in use | Stop the extra process, or `WEBMCP_BRIDGE_PORT=9383` (match the port in the extension popup) |
 
 Rebuild after pulling:
 

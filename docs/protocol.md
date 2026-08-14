@@ -7,6 +7,7 @@ WebMCP Bridge uses a small JSON message protocol over a localhost WebSocket.
 - Host: `127.0.0.1` only
 - Default port: `9382`
 - Auth: pairing token in `?token=` query and/or `bridge.hello`
+- Hub ping: WebSocket ping every 20s; a missed pong drops the socket
 
 Never bind to `0.0.0.0`.
 

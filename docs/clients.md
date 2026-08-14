@@ -2,6 +2,8 @@
 
 WebMCP Bridge speaks standard MCP over **stdio**. No client-specific logic lives in the server.
 
+One process owns the localhost WebSocket hub (`127.0.0.1:9382`). Let **one** MCP client spawn the CLI. Do not also run `pnpm start:bridge` — that is the same binary and will fail with `EADDRINUSE`.
+
 ## From this repo (today)
 
 After `pnpm build`:

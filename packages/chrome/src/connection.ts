@@ -76,13 +76,21 @@ export class BridgeSocket {
   }
 
   updateCredentials(port: number, token: string) {
+    const same = this.#port === port && this.#token === token;
     this.#port = port;
     this.#token = token;
-    if (this.#shouldRun) {
-      this.stop();
-      this.#shouldRun = true;
-      this.#connect();
+    if (!this.#shouldRun) return;
+    if (
+      same &&
+      this.#ws &&
+      (this.#ws.readyState === WebSocket.OPEN ||
+        this.#ws.readyState === WebSocket.CONNECTING)
+    ) {
+      return;
     }
+    this.stop();
+    this.#shouldRun = true;
+    this.#connect();
   }
 
   #setState(partial: Partial<ConnectionState>) {

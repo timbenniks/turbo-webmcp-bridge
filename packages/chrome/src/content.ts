@@ -3,7 +3,15 @@
  * Relays messages between the page MAIN bridge and the extension background.
  */
 
+import { connectKeepalivePort } from "./keepalive.js";
+
 const PAGE_CHANNEL = "webmcp-bridge/page";
+
+try {
+  if (window === window.top) connectKeepalivePort();
+} catch {
+  // Cross-origin iframe — skip keep-alive.
+}
 
 type Pending = {
   resolve: (value: unknown) => void;

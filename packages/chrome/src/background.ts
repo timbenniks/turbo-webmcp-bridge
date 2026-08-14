@@ -9,6 +9,7 @@ import type {
   ToolsListResult,
 } from "@webmcp-bridge/protocol/messages";
 import { BridgeSocket, type ConnectionState } from "./connection.js";
+import { KEEPALIVE_PORT } from "./keepalive.js";
 import {
   callToolInTab,
   getFocusedActiveTab,
@@ -16,6 +17,9 @@ import {
   listBridgeTabs,
   listToolsForTab,
 } from "./webmcp.js";
+
+const OFFSCREEN_PATH = "offscreen/offscreen.html";
+const keepalivePorts = new Set<chrome.runtime.Port>();
 
 interface StoredSettings {
   token: string;
@@ -273,6 +277,33 @@ function ensureSocket() {
   }
 }
 
+async function ensureOffscreen() {
+  if (!chrome.offscreen?.createDocument) return;
+  try {
+    const existing = await chrome.runtime.getContexts({
+      contextTypes: ["OFFSCREEN_DOCUMENT"],
+      documentUrls: [chrome.runtime.getURL(OFFSCREEN_PATH)],
+    });
+    if (existing.length > 0) return;
+    await chrome.offscreen.createDocument({
+      url: OFFSCREEN_PATH,
+      reasons: ["BLOBS"],
+      justification:
+        "Keep the service worker alive so the local MCP WebSocket stays connected",
+    });
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    if (/already exists|Only a single offscreen/i.test(message)) return;
+    console.warn("[webmcp-bridge] offscreen keep-alive failed:", message);
+  }
+}
+
+async function boot() {
+  await loadSettings();
+  ensureSocket();
+  void ensureOffscreen();
+}
+
 async function updateBadge(state: ConnectionState) {
   const color =
     state.status === "connected"
@@ -289,23 +320,23 @@ async function updateBadge(state: ConnectionState) {
 // --- lifecycle ---
 
 chrome.runtime.onInstalled.addListener(() => {
-  void (async () => {
-    await loadSettings();
-    ensureSocket();
-  })();
+  void boot();
 });
 
 chrome.runtime.onStartup.addListener(() => {
-  void (async () => {
-    await loadSettings();
-    ensureSocket();
-  })();
+  void boot();
 });
 
-void (async () => {
-  await loadSettings();
-  ensureSocket();
-})();
+void boot();
+
+chrome.runtime.onConnect.addListener((port) => {
+  if (port.name !== KEEPALIVE_PORT) return;
+  keepalivePorts.add(port);
+  port.onMessage.addListener(() => {
+    // Incoming ticks reset the service worker idle timer.
+  });
+  port.onDisconnect.addListener(() => keepalivePorts.delete(port));
+});
 
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (message?.type === "page-event" && message.event === "toolchange") {

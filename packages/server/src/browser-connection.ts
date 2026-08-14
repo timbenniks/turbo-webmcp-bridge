@@ -51,6 +51,8 @@ export class BrowserConnectionManager {
   #authenticated = false;
   #pending = new Map<string, Pending>();
   #reqCounter = 0;
+  #heartbeat: NodeJS.Timeout | null = null;
+  #heartbeatAlive = false;
   #listeners: {
     [K in keyof BrowserConnectionEvents]: Set<BrowserConnectionEvents[K]>;
   } = {
@@ -101,23 +103,54 @@ export class BrowserConnectionManager {
     this.#wss.on("connection", (socket, req) => {
       this.#handleConnection(socket, req.url ?? "");
     });
-
-    await new Promise<void>((resolve, reject) => {
-      this.#http!.listen(this.#config.port, this.#config.host, () => {
-        const fp = tokenFingerprint(this.#config.token);
-        process.stderr.write(
-          `[webmcp-bridge] listening on ws://${this.#config.host}:${this.#config.port}\n`,
-        );
-        process.stderr.write(
-          `[webmcp-bridge] pairing token fingerprint: ${fp}\n`,
-        );
-        process.stderr.write(
-          `[webmcp-bridge] token stored at: ${this.#config.tokenPath}\n`,
-        );
-        resolve();
-      });
-      this.#http!.on("error", reject);
+    // `ws` re-emits the HTTP server's listen errors. Without a listener,
+    // Node treats that as unhandled and the MCP process dies before stdio.
+    this.#wss.on("error", (err: NodeJS.ErrnoException) => {
+      if (err.code === "EADDRINUSE") return;
+      process.stderr.write(
+        `[webmcp-bridge] websocket error: ${err.message}\n`,
+      );
     });
+
+    try {
+      await new Promise<void>((resolve, reject) => {
+        const onError = (err: Error) => reject(err);
+        this.#http!.once("error", onError);
+        this.#http!.listen(this.#config.port, this.#config.host, () => {
+          this.#http!.off("error", onError);
+          this.#http!.on("error", (err) => {
+            process.stderr.write(
+              `[webmcp-bridge] http error: ${err.message}\n`,
+            );
+          });
+          resolve();
+        });
+      });
+    } catch (err) {
+      const wrapped = await wrapListenError(err, this.#config);
+      this.#discardUnstartedServers();
+      throw wrapped;
+    }
+
+    const fp = tokenFingerprint(this.#config.token);
+    process.stderr.write(
+      `[webmcp-bridge] listening on ws://${this.#config.host}:${this.#config.port}\n`,
+    );
+    process.stderr.write(
+      `[webmcp-bridge] pairing token fingerprint: ${fp}\n`,
+    );
+    process.stderr.write(
+      `[webmcp-bridge] token stored at: ${this.#config.tokenPath}\n`,
+    );
+  }
+
+  #discardUnstartedServers() {
+    this.#wss?.removeAllListeners("connection");
+    this.#wss?.on("error", () => {});
+    this.#http?.removeAllListeners("listening");
+    this.#http?.on("error", () => {});
+    this.#wss = null;
+    this.#http = null;
   }
 
   async stop(): Promise<void> {
@@ -126,16 +159,19 @@ export class BrowserConnectionManager {
       pending.reject(new Error("Bridge shutting down"));
     }
     this.#pending.clear();
+    this.#stopHeartbeat();
     this.#socket?.close();
     this.#socket = null;
     this.#authenticated = false;
 
     await new Promise<void>((resolve) => {
-      this.#wss?.close(() => resolve());
+      if (!this.#wss) return resolve();
+      this.#wss.close(() => resolve());
       this.#wss = null;
     });
     await new Promise<void>((resolve) => {
-      this.#http?.close(() => resolve());
+      if (!this.#http) return resolve();
+      this.#http.close(() => resolve());
       this.#http = null;
     });
   }
@@ -150,6 +186,7 @@ export class BrowserConnectionManager {
     const previous =
       this.#socket && this.#socket !== socket ? this.#socket : null;
     if (previous) {
+      this.#stopHeartbeat();
       this.#rejectAllPending("Extension connection replaced");
     }
     this.#socket = socket;
@@ -168,6 +205,7 @@ export class BrowserConnectionManager {
 
     socket.on("close", () => {
       if (this.#socket === socket) {
+        this.#stopHeartbeat();
         this.#socket = null;
         this.#authenticated = false;
         this.#emit("disconnected");
@@ -289,7 +327,39 @@ export class BrowserConnectionManager {
       },
     };
     socket.send(JSON.stringify(ready));
+    this.#startHeartbeat(socket);
     this.#emit("connected");
+  }
+
+  #stopHeartbeat() {
+    if (this.#heartbeat) {
+      clearInterval(this.#heartbeat);
+      this.#heartbeat = null;
+    }
+    this.#heartbeatAlive = false;
+  }
+
+  #startHeartbeat(socket: WebSocket) {
+    this.#stopHeartbeat();
+    const interval = this.#config.heartbeatIntervalMs;
+    if (!interval || interval <= 0) return;
+
+    this.#heartbeatAlive = true;
+    socket.on("pong", () => {
+      if (this.#socket === socket) this.#heartbeatAlive = true;
+    });
+    this.#heartbeat = setInterval(() => {
+      if (this.#socket !== socket || socket.readyState !== WebSocket.OPEN) {
+        this.#stopHeartbeat();
+        return;
+      }
+      if (!this.#heartbeatAlive) {
+        socket.terminate();
+        return;
+      }
+      this.#heartbeatAlive = false;
+      socket.ping();
+    }, interval);
   }
 
   #onEvent(msg: BridgeEvent) {
@@ -368,4 +438,82 @@ function timingSafeEqual(a: string, b: string): boolean {
     return false;
   }
   return cryptoTimingSafeEqual(bufA, bufB);
+}
+
+const BRIDGE_HTTP_BANNER = "WebMCP Bridge — localhost only";
+
+export class BridgeListenError extends Error {
+  readonly code: string;
+  readonly port: number;
+  readonly existingBridge: boolean;
+
+  constructor(
+    cause: NodeJS.ErrnoException,
+    host: string,
+    port: number,
+    existingBridge = false,
+  ) {
+    super(formatListenMessage(cause, host, port, existingBridge));
+    this.name = "BridgeListenError";
+    this.code = cause.code ?? "LISTEN_FAILED";
+    this.port = port;
+    this.existingBridge = existingBridge;
+    this.cause = cause;
+  }
+}
+
+function formatListenMessage(
+  cause: NodeJS.ErrnoException,
+  host: string,
+  port: number,
+  existingBridge: boolean,
+): string {
+  if (cause.code === "EADDRINUSE") {
+    if (existingBridge) {
+      return (
+        `Port ${port} is already in use by another webmcp-bridge on ${host}. ` +
+        `Stop \`pnpm start:bridge\` (or the extra MCP client) so this process can own the hub. ` +
+        `Cursor already spawns this CLI — do not also run it in a terminal. ` +
+        `Or set WEBMCP_BRIDGE_PORT to a free port and match it in the extension popup.`
+      );
+    }
+    return (
+      `Port ${port} is already in use on ${host}. ` +
+      `Stop whatever is bound there, or set WEBMCP_BRIDGE_PORT to a free port ` +
+      `(and match it in the extension popup).`
+    );
+  }
+  return `Failed to bind WebMCP hub on ${host}:${port}: ${cause.message}`;
+}
+
+async function probeExistingBridge(
+  host: string,
+  port: number,
+): Promise<boolean> {
+  const ac = new AbortController();
+  const timer = setTimeout(() => ac.abort(), 250);
+  try {
+    const res = await fetch(`http://${host}:${port}/`, { signal: ac.signal });
+    const text = await res.text();
+    return text.includes(BRIDGE_HTTP_BANNER);
+  } catch {
+    return false;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+export async function wrapListenError(
+  err: unknown,
+  config: { host: string; port: number },
+): Promise<BridgeListenError> {
+  const cause =
+    err instanceof Error
+      ? (err as NodeJS.ErrnoException)
+      : Object.assign(new Error(String(err)), { code: "LISTEN_FAILED" });
+  const existing =
+    cause.code === "EADDRINUSE"
+      ? await probeExistingBridge(config.host, config.port)
+      : false;
+  return new BridgeListenError(cause, config.host, config.port, existing);
 }
