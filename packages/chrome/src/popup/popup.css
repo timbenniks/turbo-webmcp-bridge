@@ -1,0 +1,176 @@
+:root {
+  color-scheme: light;
+  --bg: #f6f3ee;
+  --ink: #1c1917;
+  --muted: #78716c;
+  --line: #e7e5e4;
+  --ok: #15803d;
+  --warn: #a16207;
+  --bad: #b91c1c;
+  --accent: #0f766e;
+  --card: #fffdf9;
+  font-family: "IBM Plex Sans", "Segoe UI", sans-serif;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  width: 320px;
+  padding: 14px 14px 16px;
+  background:
+    radial-gradient(120% 80% at 0% 0%, #d8efe9 0%, transparent 55%),
+    linear-gradient(180deg, var(--bg), #efeae3);
+  color: var(--ink);
+}
+
+header {
+  margin-bottom: 12px;
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.brand-mark {
+  flex: 0 0 auto;
+  border-radius: 7px;
+  box-shadow: 0 0 0 1px var(--line);
+}
+
+.brand-text {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+  flex: 1;
+}
+
+.brand strong {
+  font-size: 14px;
+  letter-spacing: -0.02em;
+  line-height: 1.15;
+}
+
+.tagline {
+  font-size: 11px;
+  color: var(--muted);
+  letter-spacing: 0.01em;
+}
+
+.dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  display: inline-block;
+}
+
+.dot.on {
+  background: var(--ok);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--ok) 25%, transparent);
+}
+
+.dot.wait {
+  background: var(--warn);
+}
+
+.dot.off {
+  background: var(--bad);
+}
+
+section {
+  padding: 10px 0;
+  border-top: 1px solid var(--line);
+}
+
+h2 {
+  margin: 0 0 6px;
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--muted);
+  font-weight: 600;
+}
+
+.muted {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.mono {
+  margin: 0 0 4px;
+  font-family: "IBM Plex Mono", ui-monospace, monospace;
+  font-size: 12px;
+  word-break: break-all;
+}
+
+label {
+  display: block;
+  margin: 8px 0 4px;
+}
+
+input,
+select,
+button {
+  width: 100%;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 8px 10px;
+  font: inherit;
+  background: var(--card);
+  color: var(--ink);
+}
+
+button {
+  margin-top: 10px;
+  background: var(--accent);
+  border-color: var(--accent);
+  color: white;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+button:hover {
+  filter: brightness(1.05);
+}
+
+.error {
+  margin: 8px 0 0;
+  color: var(--bad);
+  font-size: 12px;
+}
+
+.recent {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 4px;
+}
+
+.recent li {
+  font-size: 12px;
+  font-family: "IBM Plex Mono", ui-monospace, monospace;
+  color: var(--ink);
+}
+
+.recent .ok::before {
+  content: "✓ ";
+  color: var(--ok);
+}
+
+.recent .bad::before {
+  content: "✗ ";
+  color: var(--bad);
+}
+
+.recent:empty::after {
+  content: "No calls yet";
+  color: var(--muted);
+  font-size: 12px;
+}

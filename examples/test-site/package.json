@@ -1,0 +1,15 @@
+{
+  "name": "@webmcp-bridge/test-site",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "node server.mjs",
+    "start": "node server.mjs",
+    "build": "echo 'static example — no build'",
+    "typecheck": "echo 'ok'",
+    "clean": "echo 'ok'",
+    "test": "echo 'ok'"
+  },
+  "license": "MIT"
+}

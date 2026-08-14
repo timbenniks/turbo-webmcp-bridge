@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>WebMCP Bridge</title>
+    <link rel="stylesheet" href="popup.css" />
+  </head>
+  <body>
+    <header>
+      <div class="brand">
+        <img class="brand-mark" src="../icons/icon48.png" width="28" height="28" alt="" />
+        <div class="brand-text">
+          <strong>WebMCP Bridge</strong>
+          <span class="tagline">your tab ↔ your agent</span>
+        </div>
+        <span id="status-dot" class="dot off" title="Disconnected"></span>
+      </div>
+      <p id="status-text" class="muted">Not connected</p>
+    </header>
+
+    <section>
+      <h2>Current tab</h2>
+      <p id="tab-origin" class="mono">—</p>
+      <p id="tab-tools" class="muted">0 WebMCP tools</p>
+    </section>
+
+    <section>
+      <h2>Agent access</h2>
+      <select id="agent-access">
+        <option value="allow">Allow</option>
+        <option value="ask">Ask (log mutating)</option>
+        <option value="deny">Deny</option>
+      </select>
+    </section>
+
+    <section>
+      <h2>Pairing</h2>
+      <label class="muted" for="token">Bridge token</label>
+      <input id="token" type="password" autocomplete="off" placeholder="Paste token from ~/.webmcp-bridge/token" />
+      <label class="muted" for="port">Port</label>
+      <input id="port" type="number" min="1" max="65535" value="9382" />
+      <button id="save" type="button">Save &amp; connect</button>
+      <p id="error" class="error" hidden></p>
+    </section>
+
+    <section>
+      <h2>Recent</h2>
+      <ul id="recent" class="recent"></ul>
+    </section>
+
+    <script type="module" src="popup.js"></script>
+  </body>
+</html>

@@ -1,0 +1,26 @@
+{
+  "name": "webmcp-bridge",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Bridge WebMCP tools from your real browser to MCP clients",
+  "type": "module",
+  "packageManager": "pnpm@10.33.3",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "build": "pnpm -r run build",
+    "dev": "pnpm -r --parallel run dev",
+    "typecheck": "pnpm -r run typecheck",
+    "test": "pnpm -r run test",
+    "clean": "pnpm -r run clean",
+    "extension:pack": "pnpm --filter @webmcp-bridge/chrome build && node ./scripts/pack-extension.mjs",
+    "start:bridge": "pnpm --filter @webmcp-bridge/server start",
+    "start:demo": "pnpm --filter @webmcp-bridge/test-site start"
+  },
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/timbenniks/turbo-webmcp-bridge.git"
+  }
+}
